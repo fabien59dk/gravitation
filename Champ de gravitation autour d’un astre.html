@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Champ de gravitation autour d’un astre</title>
+<meta name="claude:search" content="Simulation interactive de physique : on place un point autour d’un astre (Terre, Lune, Mars, Jupiter, Soleil ou astre personnalisé) et le vecteur champ gravitationnel s’affiche avec sa valeur en N/kg. Carte de champ en option.">
+<style>
+:root{color-scheme:light;--bg:#eef1f7;--panel:#fff;--ink:#17213a;--soft:#56617a;--space:#0f1a33;--vec:#ffb02e}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0a0f1d;--panel:#151d31;--ink:#e8ecf6;--soft:#9ca8c2}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0a0f1d;--panel:#151d31;--ink:#e8ecf6;--soft:#9ca8c2}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:16px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 290px}
+h1{grid-column:1/-1;margin:0;font-size:1.4rem}
+canvas{width:100%;aspect-ratio:1;background:var(--space);border-radius:10px;touch-action:none;cursor:crosshair}
+aside{background:var(--panel);border-radius:10px;padding:14px;align-self:start}
+label{display:block;margin-bottom:10px;color:var(--soft)}
+button{font:inherit;padding:5px 8px;margin-bottom:10px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:6px;cursor:pointer}
+select,input[type=text],input[type=number]{width:100%;font:inherit;padding:5px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:6px}
+input[type=range]{width:100%}
+output{display:block;font-size:1.9rem;font-weight:700;color:var(--ink);margin:6px 0}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:10px 0 0}
+dt{color:var(--soft)}dd{margin:0;text-align:right}
+p{color:var(--soft);font-size:.9rem;margin:10px 0 0}
+@media(max-width:700px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<h1>Champ de gravitation autour d’un astre</h1>
+<canvas id="c" tabindex="0" aria-label="Espace autour de l’astre. Les flèches du clavier déplacent le point M."></canvas>
+<aside>
+<label>Astre attracteur
+<select id="astre"></select></label>
+<label>Masse (kg)<input id="m" type="text" inputmode="decimal" style="width:100%;font:inherit;padding:5px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:6px"></label>
+<label>Rayon (km)<input id="r" type="number" min="1"></label>
+<label>Distance au centre : <span id="kr"></span>
+<input id="d" type="range" min="1" max="4.5" step="0.01"></label>
+<label><input type="checkbox" id="carte"> Afficher la carte de champ</label>
+<label><input type="checkbox" id="corps"> Placer un corps au point M</label>
+<label>Masse m du corps : <span id="mv"></span><input id="mc" type="range" min="10" max="200" step="5" value="100"></label>
+<div style="color:var(--soft)">Valeur du champ au point M</div>
+<output id="g"></output>
+<div id="bf" hidden><div style="color:var(--soft)">Force exercée sur le corps (flèche rouge)</div><output id="f"></output></div>
+
+</aside>
+</main>
+<script>
+const G=6.67e-11,$=i=>document.getElementById(i);
+const astres=[["Terre",5.97e24,6371,"#3d7fd6"],["Lune",7.35e22,1737,"#a9adb8"],["Mars",6.42e23,3390,"#c4623a"],["Jupiter",1.90e27,69911,"#c9a27a"],["Soleil",1.99e30,696000,"#ffd84a"],["Personnalisé",5.97e24,6371,"#7cc48f"]];
+let M,R,col,k=2,a=-0.6;
+const cv=$("c"),x=cv.getContext("2d");
+const nb=(v,n=3)=>v.toLocaleString("fr-FR",{maximumSignificantDigits:n});
+const sci=v=>{let e=Math.floor(Math.log10(v)),m=v/10**e;if(+m.toFixed(2)>=10){m/=10;e++}return m.toFixed(2).replace(".",",")+" × 10"+String(e).split("").map(c=>c=="-"?"⁻":"⁰¹²³⁴⁵⁶⁷⁸⁹"[c]).join("")};
+astres.forEach((s,i)=>$("astre").add(new Option(s[0],i)));
+function choisir(){const s=astres[$("astre").value];[,M,R,col]=s;$("m").value=M.toExponential(2).replace(".",",");$("r").value=R;draw()}
+function fleche(px,py,ux,uy,L,w,c){const ex=px+ux*L,ey=py+uy*L,t=Math.min(w*4,L*.6);x.strokeStyle=x.fillStyle=c;x.lineWidth=w;x.beginPath();x.moveTo(px,py);x.lineTo(ex-ux*t*.8,ey-uy*t*.8);x.stroke();x.beginPath();x.moveTo(ex,ey);x.lineTo(ex-ux*t-uy*t*.5,ey-uy*t+ux*t*.5);x.lineTo(ex-ux*t+uy*t*.5,ey-uy*t-ux*t*.5);x.fill()}
+function draw(){
+ const S=cv.clientWidth,q=devicePixelRatio||1;cv.width=cv.height=S*q;x.setTransform(q,0,0,q,0,0);
+ const c=S/2,u=S/9.6,ux=Math.cos(a),uy=Math.sin(a),px=c+ux*k*u,py=c+uy*k*u;
+ if($("carte").checked)for(let n of[1.5,2.25,3.25,4.4])for(let j=0;j<16;j++){const t=j*Math.PI/8,vx=Math.cos(t),vy=Math.sin(t);fleche(c+vx*n*u,c+vy*n*u,-vx,-vy,u*1.2/(n*n),1.5,"#8fa3d1")}
+ x.fillStyle=col;x.beginPath();x.arc(c,c,u,0,7);x.fill();
+ x.setLineDash([4,5]);x.strokeStyle="#8fa3d1";x.lineWidth=1;x.beginPath();x.arc(c,c,k*u,0,7);x.stroke();x.beginPath();x.moveTo(c,c);x.lineTo(px,py);x.stroke();x.setLineDash([]);
+ const L=u*2.2/(k*k);fleche(px,py,-ux,-uy,L,4,"#ffb02e");
+ x.fillStyle="#fff";x.beginPath();x.arc(px,py,5,0,7);x.fill();
+ x.font="600 16px system-ui";x.fillText("M",px+10,py-8);
+ x.fillStyle="#ffb02e";const gx=px-ux*L/2-uy*18-5,gy=py-uy*L/2+ux*18+6;x.fillText("g",gx,gy);fleche(gx-1,gy-13,1,0,13,1.5,"#ffb02e");
+ const corps=$("corps").checked,mc=+$("mc").value;
+ if(corps&&mc>0){const sx=px+uy*14,sy=py-ux*14;x.fillStyle="#ff5a5f";x.beginPath();x.arc(px,py,9,0,7);x.fill();const Lf=L*mc/100;fleche(sx,sy,-ux,-uy,Lf,4,"#ff5a5f");x.fillStyle="#ff5a5f";const fx=sx-ux*Lf/2+uy*18-5,fy=sy-uy*Lf/2-ux*18+6;x.fillText("F",fx,fy);fleche(fx-1,fy-14,1,0,13,1.5,"#ff5a5f");x.fillStyle="#fff";x.beginPath();x.arc(px,py,3,0,7);x.fill()}
+ x.fillStyle="#000";x.beginPath();x.arc(c,c,3,0,7);x.fill();x.fillText("O",c+6,c+18);
+ const d=k*R*1000,g=G*M/d**2;
+ $("d").value=k;$("kr").textContent=nb(k)+" R";
+ $("g").textContent=(g>=0.01&&g<10000?nb(g):sci(g))+" N/kg";
+ $("bf").hidden=!corps;$("mv").textContent=mc+" kg";
+ if(corps){const F=mc*g,fm=v=>v>=0.01&&v<10000?nb(v):sci(v);$("f").textContent=mc>0?fm(F)+" N":"—";}
+ 
+}
+function placer(e){const b=cv.getBoundingClientRect(),dx=e.clientX-b.left-b.width/2,dy=e.clientY-b.top-b.height/2;a=Math.atan2(dy,dx);k=Math.min(4.5,Math.max(1,Math.hypot(dx,dy)/(b.width/9.6)));draw()}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);placer(e)};
+cv.onpointermove=e=>{if(e.buttons)placer(e)};
+cv.onkeydown=e=>{const t={ArrowUp:[.05,0],ArrowDown:[-.05,0],ArrowLeft:[0,-.05],ArrowRight:[0,.05]}[e.key];if(!t)return;e.preventDefault();k=Math.min(4.5,Math.max(1,k+t[0]));a+=t[1];draw()};
+$("astre").onchange=choisir;
+for(const i of["m","r"])$(i).onchange=()=>{const m=parseFloat($("m").value.replace(",",".")),r=+$("r").value;if(m>0&&r>0){M=m;R=r;$("astre").value=5;col=astres[5][3]}else{$("m").value=M.toExponential(2).replace(".",",");$("r").value=R}draw()};
+$("d").oninput=()=>{k=+$("d").value;draw()};
+$("carte").onchange=$("corps").onchange=$("mc").oninput=draw;
+addEventListener("resize",draw);
+choisir();
+</script>
+</body>
+</html>
